@@ -19,6 +19,13 @@ Predictions support a human decision-maker. They are not treated as certain, and
 
 ## 2. Solution overview
 
+![End-to-end architecture](docs/architecture_diagram.png)
+
+The slide deck for this solution is in [`presentation/eduloan-early-warning-solution-deck-2026-12-19.pptx`](presentation/eduloan-early-warning-solution-deck-2026-12-19.pptx).
+
+> **Implemented vs. platform design.** Everything in columns 1 to 5 of the diagram is implemented and was run in the workspace. The bottom band (RBAC/ABAC policies, a dedicated AI Gateway route with rate limits and guardrails, and Lakehouse Monitoring with a retrain trigger) describes how the platform would govern this in production. It is **not configured in this prototype**. What is implemented for monitoring is the data-quality summary, the PSI drift screen, MLflow tracking and the observed band base rates.
+
+
 ```
 Synthetic source files (CRM, ERP, payments, partner feed, event stream)
         |  01  generate and land in a Unity Catalog volume
@@ -53,7 +60,8 @@ BI view (vw_loan_risk_bi)  +  Web app  +  Genie space
 
 ```
 README.md
-docs/                        Screenshots and evaluation plots used in this README
+docs/                        Architecture diagram, screenshots and evaluation plots used in this README
+presentation/                Solution slide deck (.pptx)
 requirements-local.txt        Packages to load the model artefact / inspect samples locally
 edu_loan_risk/
   notebooks/                 Notebooks 01-11 (Databricks source format, .py)
