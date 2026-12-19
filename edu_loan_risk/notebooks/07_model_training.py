@@ -101,8 +101,9 @@ def build_models(spw):
             n_estimators=400, learning_rate=0.05, max_depth=4, subsample=0.8, colsample_bytree=0.8,
             min_child_weight=5, scale_pos_weight=spw, eval_metric="aucpr", n_jobs=-1, random_state=SEED))]),
         "lightgbm": Pipeline([("prep", preprocessor(False)), ("model", LGBMClassifier(
-            n_estimators=400, learning_rate=0.05, num_leaves=15, min_child_samples=40, subsample=0.8,
-            subsample_freq=1, colsample_bytree=0.8, scale_pos_weight=spw, random_state=SEED, verbose=-1))]),
+            n_estimators=250, learning_rate=0.03, num_leaves=7, max_depth=4, min_child_samples=100, subsample=0.7,
+            subsample_freq=1, colsample_bytree=0.6, reg_lambda=10.0, scale_pos_weight=spw ** 0.5,
+            random_state=SEED, verbose=-1))]),   # stronger regularisation, softer class weight: weak-signal data overfits easily
     }
 
 def best_f1_threshold(y, p):

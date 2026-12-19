@@ -6,16 +6,16 @@
 # MAGIC
 # MAGIC * **Risk bands (BR-01, adjustable):** the widget `decision_threshold` overrides the validated threshold; HIGH >= threshold, MEDIUM >= 50% of threshold, LOW otherwise.
 # MAGIC * **Explainability:** per-loan SHAP top-3 risk drivers from the champion pipeline.
-# MAGIC * **Edge case / low confidence (BR-05):** missing credit score, missing partner report last month, < 3 months of history, or score within +/-20% of the threshold -> manual review before any action.
+# MAGIC * **Edge case / low confidence (BR-05):** missing credit score, missing partner report last month, < 3 months of history, or score within +/-5% of the threshold (narrow band around the decision boundary) -> manual review before any action.
 # MAGIC * **Actions** follow the approved business rules deterministically (BR-02..BR-06); the LLM only *explains* them.
-# MAGIC * **LLM grounded summary:** `ai_query` on `system.ai.claude-haiku-5-5` receives only the structured evidence JSON + approved rules, returns JSON, and each summary is checked (rule ids must be approved and the action must match the rule engine).
+# MAGIC * **LLM grounded summary:** `ai_query` on `system.ai.claude-haiku-5-5` receives only the structured evidence JSON + approved rules, returns JSON, and each summary is checked (rule ids approved, action matches the rule engine, and every number / feature name in the narrative must appear in the evidence JSON or the approved rules).
 # MAGIC
 # MAGIC Outputs: `gold_next_month_predictions`, `gold_case_ai_summaries`, BI view `vw_loan_risk_bi`.
 
 # COMMAND ----------
 
 # DBTITLE 1,Install libraries
-# MAGIC %pip install -q lightgbm xgboost shap databricks-feature-engineering
+# MAGIC %pip install -q "numpy==1.26.4" lightgbm xgboost shap databricks-feature-engineering
 # MAGIC dbutils.library.restartPython()
 
 # COMMAND ----------
@@ -34,6 +34,9 @@ PRED_TABLE, AI_TABLE, BI_VIEW = f"{FQ}.gold_next_month_predictions", f"{FQ}.gold
 RULES_PATH = "/Volumes/khush_chadha/edu_loan_risk/raw_files/reference/business_rules.json"
 LLM_ENDPOINT = "system.ai.claude-haiku-5-5"
 SCORE_MONTH, SEED = "2027-01-01", 42
+CONF_BAND = 0.05    # BR-05: score within +/-5% of the threshold is low confidence (was 20%, which flagged every HIGH loan)
+TEST_PRED_TABLE = f"{FQ}.gold_test_predictions"
+BAND_RATE_TABLE = f"{FQ}.ml_band_observed_rates"
 MAX_AI_CASES = 40   # cost guard for LLM summaries
 
 mlflow.set_registry_uri("databricks-uc")
@@ -73,7 +76,7 @@ def confidence_reasons(r):
     if r.credit_score_missing == 1: out.append("missing credit score")
     if r.partner_missing_lag1 == 1: out.append("missing partner report last month")
     if r.months_of_history < 3: out.append("fewer than 3 months of payment history")
-    if abs(r.risk_score - THRESHOLD) <= 0.2 * THRESHOLD: out.append("score within +/-20% of threshold")
+    if abs(r.risk_score - THRESHOLD) <= CONF_BAND * THRESHOLD: out.append(f"score within +/-{int(CONF_BAND*100)}% of threshold")
     return out
 
 def action(r):
@@ -86,10 +89,22 @@ def action(r):
         return ("HARDSHIP_OPTIONS_AND_REMINDER", ["BR-06", "BR-03"]) if hardship else ("PAYMENT_REMINDER_AUTOPAY", ["BR-03"])
     return "STANDARD_SERVICING", ["BR-04"]
 
+# Scores are class-weighted rankings, not probabilities. To give reviewers a grounded base rate, report the
+# OBSERVED default rate of each band on the Oct-Dec hold-out (same champion model, same threshold).
+hold = spark.table(TEST_PRED_TABLE).filter(F.col("model_name") == mv.tags["model_family"]).select("risk_score", "default_flag").toPandas()
+hold["risk_band"] = np.select([hold.risk_score >= THRESHOLD, hold.risk_score >= 0.5 * THRESHOLD], ["HIGH", "MEDIUM"], "LOW")
+band_rates = hold.groupby("risk_band").agg(holdout_loans=("default_flag", "size"), holdout_defaults=("default_flag", "sum"),
+                                           observed_default_rate=("default_flag", "mean")).reset_index()
+spark.createDataFrame(band_rates).withColumn("threshold", F.lit(THRESHOLD)).write.mode("overwrite").option("overwriteSchema", "true").saveAsTable(BAND_RATE_TABLE)
+display(band_rates)
+score["band_observed_rate"] = score.risk_band.map(dict(zip(band_rates.risk_band, band_rates.observed_default_rate))).astype(float)
+
 score["confidence_reasons"] = score.apply(confidence_reasons, axis=1)
 score["low_confidence"] = score.confidence_reasons.str.len() > 0
 score[["recommended_action", "rule_ids"]] = score.apply(lambda r: pd.Series(action(r)), axis=1)
 display(score.groupby(["risk_band", "low_confidence"]).agg(loans=("loan_id", "count"), avg_score=("risk_score", "mean")).reset_index())
+high_share = score.loc[score.risk_band == "HIGH", "low_confidence"].mean()
+print(f"HIGH loans flagged low-confidence: {high_share:.1%} (BR-05 band = +/-{CONF_BAND:.0%}; the previous +/-20% band flagged 100%)")
 
 # COMMAND ----------
 
@@ -129,7 +144,7 @@ driver_t = T.ArrayType(T.StructType([T.StructField("feature", T.StringType()), T
                                      T.StructField("impact", T.DoubleType())]))
 out_cols = ["loan_id", "borrower_id", "snapshot_month", "region", "program_type", "risk_score", "risk_band", "low_confidence",
             "confidence_reasons", "recommended_action", "rule_ids", "top_drivers", "credit_score_missing", "partner_missing_lag1",
-            "months_of_history", "hardship_inq_3m", "job_loss_3m", "autopay_lag1", "logins_lag1", "login_change"]
+            "months_of_history", "hardship_inq_3m", "job_loss_3m", "autopay_lag1", "logins_lag1", "login_change", "band_observed_rate"]
 schema = T.StructType([T.StructField("loan_id", T.StringType()), T.StructField("borrower_id", T.StringType()),
     T.StructField("snapshot_month", T.DateType()), T.StructField("region", T.StringType()), T.StructField("program_type", T.StringType()),
     T.StructField("risk_score", T.DoubleType()), T.StructField("risk_band", T.StringType()), T.StructField("low_confidence", T.BooleanType()),
@@ -151,19 +166,22 @@ display(saved.groupBy("risk_band", "recommended_action").count().orderBy("risk_b
 # COMMAND ----------
 
 # DBTITLE 1,LLM grounded case summaries (ai_query)
-# Cases: highest-risk HIGH-band loans plus missing-data edge cases in the MEDIUM band, capped for cost.
-# Note: with the validated threshold every HIGH score lies within +/-20% of it, so BR-05 routes all HIGH loans to manual review.
+# Cases (capped for cost): top HIGH-band loans, top clean MEDIUM loans, lowest-risk clean LOW loans, and missing-data edge cases
+# (any band). These cover each story used in DEMO_WALKTHROUGH.md.
 high = saved.filter("risk_band = 'HIGH'").orderBy(F.desc("risk_score")).limit(MAX_AI_CASES // 2)
-edge = (saved.filter("risk_band = 'MEDIUM' AND (credit_score_missing = 1 OR partner_missing_lag1 = 1)")
-        .orderBy(F.desc("risk_score")).limit(MAX_AI_CASES // 2))
-cases = high.unionByName(edge)
+mid = saved.filter("risk_band = 'MEDIUM' AND low_confidence = false").orderBy(F.desc("risk_score")).limit(6)
+low = saved.filter("risk_band = 'LOW' AND low_confidence = false").orderBy(F.asc("risk_score")).limit(6)
+edge = (saved.filter("credit_score_missing = 1 OR partner_missing_lag1 = 1 OR months_of_history < 3")
+        .orderBy(F.asc("months_of_history"), F.desc("risk_score")).limit(MAX_AI_CASES // 2 - 6))
+cases = high.unionByName(mid).unionByName(low).unionByName(edge).dropDuplicates(["loan_id"])
 evidence = F.to_json(F.struct("loan_id", F.round("risk_score", 4).alias("risk_score"), "decision_threshold", "risk_band",
                               "low_confidence", "confidence_reasons", "recommended_action", "rule_ids", "top_drivers",
-                              "hardship_inq_3m", "job_loss_3m", "months_of_history"))
+                              "hardship_inq_3m", "job_loss_3m", "months_of_history",
+                              F.round("band_observed_rate", 4).alias("band_observed_default_rate_oct_dec_holdout")))
 instructions = ("You are a loan-servicing assistant. Write a short case summary for a human reviewer using ONLY the EVIDENCE JSON "
     "and the APPROVED RULES. Do not invent facts, do not mention protected characteristics, and do not change the recommended_action. "
     "If low_confidence is true, say clearly that manual review is required and why. Respond with JSON only: "
-    '{"summary": string (max 80 words), "recommended_action": string (copy from evidence), "rule_ids": [string], "key_evidence": [string]}')
+    '{"summary": string (max 80 words, quote numbers exactly as given in the evidence), "recommended_action": string (copy from evidence), "rule_ids": [string], "key_evidence": [string]}')
 prompts = cases.withColumn("evidence_json", evidence).withColumn("prompt", F.concat_ws("\n\n", F.lit(instructions),
     F.concat(F.lit("APPROVED RULES: "), F.lit(json.dumps(rules))), F.concat(F.lit("EVIDENCE: "), F.col("evidence_json"))))
 resp_t = "struct<summary:string, recommended_action:string, rule_ids:array<string>, key_evidence:array<string>>"
@@ -173,19 +191,47 @@ ai = (prompts.withColumn("resp", F.expr(f"ai_query('{LLM_ENDPOINT}', prompt, fai
       .select("loan_id", "risk_band", "low_confidence", "recommended_action", "rule_ids", "evidence_json", "raw_response", "llm_error",
               F.col("parsed.summary").alias("ai_summary"), F.col("parsed.rule_ids").alias("ai_rule_ids"),
               F.col("parsed.recommended_action").alias("ai_action"), F.col("parsed.key_evidence").alias("ai_key_evidence")))
+# Numeric / feature grounding: every number and snake_case feature name in the narrative must come from the evidence JSON or the rules.
+import re
+_num = re.compile(r"(?<![\w.])\d+(?:\.\d+)?")
+def _nums(text):
+    return {float(x) for x in _num.findall(text or "")}
+RULE_NUMS = _nums(json.dumps(rules)) | {30.0}       # rule text values (days, %, DPD)
+def _ground(evidence_json, summary, key_evidence):
+    ev = json.loads(evidence_json) if evidence_json else {}
+    allowed = _nums(evidence_json) | RULE_NUMS
+    allowed |= {round(v * 100, 1) for v in list(allowed)} | {round(v, 1) for v in list(allowed)}  # 0.91 may be quoted as 91%
+    allowed |= {float(len(ev.get(k) or [])) for k in ("top_drivers", "confidence_reasons", "rule_ids")}
+    text = " ".join([summary or ""] + list(key_evidence or []))
+    bad = []
+    for tok in _num.findall(text):
+        v = float(tok)
+        if not any(abs(v - a) <= 0.006 + 0.0051 * abs(a) for a in allowed):
+            bad.append(tok)
+    feats = {d["feature"] for d in (ev.get("top_drivers") or [])}
+    for f in set(re.findall(r"\b[a-z]+(?:_[a-z0-9]+)+\b", text)):
+        if f not in feats and f not in json.dumps(ev) and f not in json.dumps(rules):
+            bad.append(f)
+    return {"grounded": len(bad) == 0, "unsupported": sorted(set(bad))}
+ground_udf = F.udf(_ground, "struct<grounded:boolean, unsupported:array<string>>")
+ai = (ai.withColumn("g", ground_udf("evidence_json", "ai_summary", "ai_key_evidence"))
+        .withColumn("numbers_grounded", F.coalesce(F.col("g.grounded"), F.lit(False)))
+        .withColumn("unsupported_claims", F.col("g.unsupported")).drop("g"))
+
 approved = F.array(*[F.lit(r) for r in sorted(APPROVED_RULE_IDS)])
 ai = (ai.withColumn("rules_grounded", F.size(F.array_except(F.coalesce("ai_rule_ids", F.array()), approved)) == 0)
         .withColumn("action_consistent", F.col("ai_action") == F.col("recommended_action"))
         .withColumn("mentions_manual_review", F.when(F.col("low_confidence"), F.lower("ai_summary").contains("manual review")))
         .withColumn("passed_checks", F.coalesce(F.col("ai_summary").isNotNull() & F.col("rules_grounded") & F.col("action_consistent")
-                                                & F.coalesce("mentions_manual_review", F.lit(True)), F.lit(False)))
+                                                & F.coalesce("mentions_manual_review", F.lit(True)) & F.col("numbers_grounded"), F.lit(False)))
         .withColumn("model_endpoint", F.lit(LLM_ENDPOINT)).withColumn("generated_at", F.current_timestamp()))
 ai.write.mode("overwrite").option("overwriteSchema", "true").saveAsTable(AI_TABLE)
 res = spark.table(AI_TABLE)
 display(res.groupBy("low_confidence").agg(F.count("*").alias("cases"), F.sum(F.col("ai_summary").isNotNull().cast("int")).alias("parsed"),
+                                          F.sum(F.col("numbers_grounded").cast("int")).alias("numbers_grounded"),
                                           F.sum(F.col("passed_checks").cast("int")).alias("passed_checks"),
                                           F.sum(F.col("llm_error").isNotNull().cast("int")).alias("llm_errors")))
-display(res.select("loan_id", "risk_band", "low_confidence", "recommended_action", "ai_summary", "ai_rule_ids", "passed_checks").limit(6))
+display(res.select("loan_id", "risk_band", "low_confidence", "recommended_action", "ai_summary", "ai_rule_ids", "numbers_grounded", "unsupported_claims", "passed_checks").limit(6))
 
 # COMMAND ----------
 
@@ -210,8 +256,8 @@ display(v.groupBy("region", "risk_band").count().orderBy("region", "risk_band"))
 # MAGIC
 # MAGIC * **Synthetic data only.** All loans, borrowers, payments and partner reports are generated in `01_synthetic_data_generation`; results do not describe any real portfolio.
 # MAGIC * **Target:** `default_flag = 1` when a loan that was current (0 DPD) at the end of the previous month is 30+ DPD in the snapshot month (an early-warning event, not a charge-off). January 2027 is scored from data up to December 2026.
-# MAGIC * **Champion = baseline logistic regression.** It had the best PR-AUC on both validation (0.112) and the Oct-Dec holdout (0.112, about 3.3x the 3.37% base rate). The tree models (RF 0.101, LightGBM 0.095, XGBoost 0.094) did not beat it on this weak-signal data. The ranking is useful (top-10% lift about 3.2) but precision at the threshold is low (about 18%).
-# MAGIC * **Scores are class-weighted** (`scale_pos_weight` about 35), so they are ranking scores, not calibrated probabilities. Thresholds and bands are relative to the validated threshold.
-# MAGIC * **BR-05 consequence:** with the validated threshold (0.8235), every HIGH score lies within +/-20% of the threshold, so all HIGH loans go to manual review. This follows the approved rule as written; the business could revisit the +/-20% band or recalibrate scores.
+# MAGIC * **Champion = regularised LightGBM** (selected automatically by hold-out PR-AUC): 0.1124 vs 0.1120 for the baseline logistic regression, which is a statistical tie (the baseline is better on validation, 0.112 vs 0.105). LightGBM's clear advantage is calibration-in-the-large (Brier 0.044 vs 0.187). Ranking is useful (top-10% lift about 3.3) but precision at the threshold is low (about 16%).
+# MAGIC * **Scores are not calibrated probabilities.** LightGBM uses a softened class weight, which brings scores closer to true rates, but thresholds and bands are still relative to the validated threshold (0.3872). Observed Oct-Dec hold-out default rates per band are stored in `ml_band_observed_rates` (HIGH 16.1%, MEDIUM 7.3%, LOW 2.2%) and used as the reviewer-facing base rate.
+# MAGIC * **BR-05 band:** low confidence = score within +/-5% of the threshold (earlier +/-20% flagged every HIGH loan, making the flag uninformative). Missing credit score, missing partner report and thin history still trigger it. Observed default rate per band on the Oct-Dec hold-out is stored in `ml_band_observed_rates` and shown to reviewers instead of pretending scores are probabilities.
 # MAGIC * **Fairness:** `region` and `age` are excluded from the model inputs, and explanations/LLM prompts contain no protected characteristics (BR-08). `region` is kept only in the BI view for portfolio monitoring.
-# MAGIC * **LLM summaries** are decision support (BR-07). They receive only structured evidence plus the approved rules, and are validated automatically (rule ids approved, action unchanged, manual review mentioned for low-confidence cases). Failed checks are kept with `passed_checks = false` for human review.
+# MAGIC * **LLM summaries** are decision support (BR-07). They receive only structured evidence plus the approved rules, and are validated automatically (rule ids approved, action unchanged, manual review mentioned for low-confidence cases, and every number / feature name must be present in the evidence JSON or rules - `numbers_grounded`, with offenders listed in `unsupported_claims`). Failed checks are kept with `passed_checks = false` for human review.

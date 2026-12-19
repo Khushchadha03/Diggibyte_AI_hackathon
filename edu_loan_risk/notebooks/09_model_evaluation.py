@@ -12,7 +12,7 @@
 # COMMAND ----------
 
 # DBTITLE 1,Install libraries
-# MAGIC %pip install -q lightgbm xgboost shap databricks-feature-engineering
+# MAGIC %pip install -q "numpy==1.26.4" lightgbm xgboost shap databricks-feature-engineering
 # MAGIC dbutils.library.restartPython()
 
 # COMMAND ----------

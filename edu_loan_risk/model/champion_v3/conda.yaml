@@ -1,0 +1,14 @@
+channels:
+- conda-forge
+dependencies:
+- python=3.11.10
+- pip<=24.2
+- pip:
+  - mlflow
+  - scikit-learn
+  - lightgbm
+  - xgboost
+  - pandas
+  - pyarrow
+  - cloudpickle
+name: mlflow-env

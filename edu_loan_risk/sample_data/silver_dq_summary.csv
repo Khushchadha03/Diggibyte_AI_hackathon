@@ -1,0 +1,6 @@
+silver_table,bronze_rows,silver_rows,duplicates_removed,key_unique
+silver_borrowers,6030,6000,30,True
+silver_loans,6944,6944,0,True
+silver_payments,79521,78734,787,True
+silver_partner_feed,65393,65393,0,True
+silver_events,189293,188351,942,True

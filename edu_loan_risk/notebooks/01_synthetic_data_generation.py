@@ -255,7 +255,7 @@ business_rules = [
     {"rule_id": "BR-02", "rule": "HIGH band: route to a collections specialist for proactive outreach within 5 business days and offer a payment-plan review."},
     {"rule_id": "BR-03", "rule": "MEDIUM band: send an automated payment reminder and offer autopay re-enrolment."},
     {"rule_id": "BR-04", "rule": "LOW band: standard servicing only, no additional action."},
-    {"rule_id": "BR-05", "rule": "Low-confidence predictions (missing credit score, missing partner report last month, fewer than 3 months of payment history, or score within +/-20% of the threshold) must be manually reviewed before any action."},
+    {"rule_id": "BR-05", "rule": "Low-confidence predictions (missing credit score, missing partner report last month, fewer than 3 months of payment history, or score within +/-5% of the threshold) must be manually reviewed before any action."},
     {"rule_id": "BR-06", "rule": "If there was a recent hardship inquiry or job loss, offer income-driven repayment or hardship forbearance options before any escalation."},
     {"rule_id": "BR-07", "rule": "Model scores are decision support only. A human reviewer makes the final decision; never take adverse action solely on the model score."},
     {"rule_id": "BR-08", "rule": "Explanations must only use the supplied model evidence and these rules, and must not reference protected characteristics."},

@@ -1,0 +1,664 @@
+{
+ "datasets": [
+  {
+   "name": "kpi",
+   "displayName": "Portfolio KPIs (Jan 2027)",
+   "queryLines": [
+    "SELECT count(*) AS loans_scored, sum(CASE WHEN risk_band='HIGH' THEN 1 ELSE 0 END) AS high_risk, sum(CASE WHEN recommended_action='MANUAL_REVIEW' THEN 1 ELSE 0 END) AS manual_review, round(100*avg(CASE WHEN low_confidence THEN 1.0 ELSE 0.0 END),1) AS pct_low_confidence FROM khush_chadha.edu_loan_risk.vw_loan_risk_bi"
+   ]
+  },
+  {
+   "name": "trend",
+   "displayName": "Monthly delinquency trend 2026",
+   "queryLines": [
+    "SELECT month, round(100*sum(delinquent_loans)/sum(active_loans),2) AS delinquency_rate_pct, round(100*sum(new_defaults)/sum(at_risk_population),2) AS new_30dpd_rate_pct FROM khush_chadha.edu_loan_risk.gold_portfolio_monthly_kpis GROUP BY month ORDER BY month"
+   ]
+  },
+  {
+   "name": "bands",
+   "displayName": "Risk band x action",
+   "queryLines": [
+    "SELECT risk_band, recommended_action, count(*) AS loans FROM khush_chadha.edu_loan_risk.vw_loan_risk_bi GROUP BY 1,2 ORDER BY 1,2"
+   ]
+  },
+  {
+   "name": "region",
+   "displayName": "HIGH-risk share by region (monitoring only)",
+   "queryLines": [
+    "SELECT region, round(100*avg(CASE WHEN risk_band='HIGH' THEN 1.0 ELSE 0.0 END),2) AS high_risk_pct FROM khush_chadha.edu_loan_risk.vw_loan_risk_bi GROUP BY region ORDER BY high_risk_pct DESC"
+   ]
+  },
+  {
+   "name": "top",
+   "displayName": "Top 20 loans by risk score",
+   "queryLines": [
+    "SELECT loan_id, round(risk_score,3) AS risk_score, risk_band, recommended_action, confidence_reasons, top_drivers, ai_summary FROM khush_chadha.edu_loan_risk.vw_loan_risk_bi ORDER BY risk_score DESC LIMIT 20"
+   ]
+  },
+  {
+   "name": "models",
+   "displayName": "Model comparison (Oct-Dec hold-out)",
+   "queryLines": [
+    "SELECT model_name, round(test_pr_auc,4) AS pr_auc, round(test_roc_auc,4) AS roc_auc, round(test_recall_top10pct,3) AS top10_recall, round(test_lift_top10pct,2) AS top10_lift, round(test_brier,3) AS brier, is_champion FROM khush_chadha.edu_loan_risk.ml_model_comparison ORDER BY test_pr_auc DESC"
+   ]
+  },
+  {
+   "name": "rates",
+   "displayName": "Observed default rate by band (Oct-Dec hold-out)",
+   "queryLines": [
+    "SELECT risk_band, holdout_loans, holdout_defaults, round(100*observed_default_rate,2) AS observed_default_rate_pct FROM khush_chadha.edu_loan_risk.ml_band_observed_rates ORDER BY observed_default_rate DESC"
+   ]
+  }
+ ],
+ "pages": [
+  {
+   "name": "overview",
+   "displayName": "Portfolio overview",
+   "pageType": "PAGE_TYPE_CANVAS",
+   "layout": [
+    {
+     "widget": {
+      "name": "title",
+      "multilineTextboxSpec": {
+       "lines": [
+        "# EduLoan Early Warning: education-loan default risk",
+        "Synthetic data only. Scores are class-weighted *ranking* scores, not probabilities; a human makes every decision (BR-07)."
+       ]
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 0,
+      "width": 6,
+      "height": 2
+     }
+    },
+    {
+     "widget": {
+      "name": "k1",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "kpi",
+         "fields": [
+          {
+           "name": "loans_scored",
+           "expression": "`loans_scored`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "counter",
+       "encodings": {
+        "value": {
+         "fieldName": "loans_scored",
+         "displayName": "Loans scored (Jan 2027)"
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Loans scored (Jan 2027)"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 2,
+      "width": 1,
+      "height": 3
+     }
+    },
+    {
+     "widget": {
+      "name": "k2",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "kpi",
+         "fields": [
+          {
+           "name": "high_risk",
+           "expression": "`high_risk`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "counter",
+       "encodings": {
+        "value": {
+         "fieldName": "high_risk",
+         "displayName": "HIGH-risk loans"
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "HIGH-risk loans"
+       }
+      }
+     },
+     "position": {
+      "x": 1,
+      "y": 2,
+      "width": 2,
+      "height": 3
+     }
+    },
+    {
+     "widget": {
+      "name": "k3",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "kpi",
+         "fields": [
+          {
+           "name": "manual_review",
+           "expression": "`manual_review`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "counter",
+       "encodings": {
+        "value": {
+         "fieldName": "manual_review",
+         "displayName": "Manual-review cases (BR-05)"
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Manual-review cases (BR-05)"
+       }
+      }
+     },
+     "position": {
+      "x": 3,
+      "y": 2,
+      "width": 2,
+      "height": 3
+     }
+    },
+    {
+     "widget": {
+      "name": "k4",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "kpi",
+         "fields": [
+          {
+           "name": "pct_low_confidence",
+           "expression": "`pct_low_confidence`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "counter",
+       "encodings": {
+        "value": {
+         "fieldName": "pct_low_confidence",
+         "displayName": "% low confidence"
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "% low confidence"
+       }
+      }
+     },
+     "position": {
+      "x": 5,
+      "y": 2,
+      "width": 1,
+      "height": 3
+     }
+    },
+    {
+     "widget": {
+      "name": "trend",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "trend",
+         "fields": [
+          {
+           "name": "month",
+           "expression": "`month`"
+          },
+          {
+           "name": "delinquency_rate_pct",
+           "expression": "`delinquency_rate_pct`"
+          },
+          {
+           "name": "new_30dpd_rate_pct",
+           "expression": "`new_30dpd_rate_pct`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 3,
+       "widgetType": "line",
+       "encodings": {
+        "x": {
+         "fieldName": "month",
+         "scale": {
+          "type": "temporal"
+         },
+         "displayName": "month"
+        },
+        "y": {
+         "scale": {
+          "type": "quantitative"
+         },
+         "fields": [
+          {
+           "fieldName": "delinquency_rate_pct",
+           "displayName": "delinquency_rate_pct"
+          },
+          {
+           "fieldName": "new_30dpd_rate_pct",
+           "displayName": "new_30dpd_rate_pct"
+          }
+         ]
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Delinquency and new 30+ DPD rate, 2026",
+        "showDescription": true,
+        "description": "Oct-Dec shows the simulated macro shock (population drift)."
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 5,
+      "width": 3,
+      "height": 6
+     }
+    },
+    {
+     "widget": {
+      "name": "bands",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "bands",
+         "fields": [
+          {
+           "name": "risk_band",
+           "expression": "`risk_band`"
+          },
+          {
+           "name": "loans",
+           "expression": "`loans`"
+          },
+          {
+           "name": "recommended_action",
+           "expression": "`recommended_action`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 3,
+       "widgetType": "bar",
+       "encodings": {
+        "x": {
+         "fieldName": "risk_band",
+         "scale": {
+          "type": "categorical"
+         },
+         "displayName": "risk_band"
+        },
+        "y": {
+         "fieldName": "loans",
+         "scale": {
+          "type": "quantitative"
+         },
+         "displayName": "loans"
+        },
+        "color": {
+         "fieldName": "recommended_action",
+         "scale": {
+          "type": "categorical"
+         },
+         "displayName": "recommended_action"
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Loans by risk band and recommended action"
+       }
+      }
+     },
+     "position": {
+      "x": 3,
+      "y": 5,
+      "width": 3,
+      "height": 6
+     }
+    },
+    {
+     "widget": {
+      "name": "rates",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "rates",
+         "fields": [
+          {
+           "name": "risk_band",
+           "expression": "`risk_band`"
+          },
+          {
+           "name": "observed_default_rate_pct",
+           "expression": "`observed_default_rate_pct`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 3,
+       "widgetType": "bar",
+       "encodings": {
+        "x": {
+         "fieldName": "risk_band",
+         "scale": {
+          "type": "categorical"
+         },
+         "displayName": "risk_band"
+        },
+        "y": {
+         "fieldName": "observed_default_rate_pct",
+         "scale": {
+          "type": "quantitative"
+         },
+         "displayName": "observed_default_rate_pct"
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Observed default rate by band (Oct-Dec hold-out)",
+        "showDescription": true,
+        "description": "What really happened to loans in each band; not a calibrated probability."
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 11,
+      "width": 2,
+      "height": 6
+     }
+    },
+    {
+     "widget": {
+      "name": "region",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "region",
+         "fields": [
+          {
+           "name": "region",
+           "expression": "`region`"
+          },
+          {
+           "name": "high_risk_pct",
+           "expression": "`high_risk_pct`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 3,
+       "widgetType": "bar",
+       "encodings": {
+        "x": {
+         "fieldName": "region",
+         "scale": {
+          "type": "categorical"
+         },
+         "displayName": "region"
+        },
+        "y": {
+         "fieldName": "high_risk_pct",
+         "scale": {
+          "type": "quantitative"
+         },
+         "displayName": "high_risk_pct"
+        }
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "HIGH-risk share by region",
+        "showDescription": true,
+        "description": "Portfolio monitoring only. Region is not a model input."
+       }
+      }
+     },
+     "position": {
+      "x": 2,
+      "y": 11,
+      "width": 2,
+      "height": 6
+     }
+    },
+    {
+     "widget": {
+      "name": "models",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "models",
+         "fields": [
+          {
+           "name": "model_name",
+           "expression": "`model_name`"
+          },
+          {
+           "name": "pr_auc",
+           "expression": "`pr_auc`"
+          },
+          {
+           "name": "roc_auc",
+           "expression": "`roc_auc`"
+          },
+          {
+           "name": "top10_recall",
+           "expression": "`top10_recall`"
+          },
+          {
+           "name": "top10_lift",
+           "expression": "`top10_lift`"
+          },
+          {
+           "name": "brier",
+           "expression": "`brier`"
+          },
+          {
+           "name": "is_champion",
+           "expression": "`is_champion`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "model_name",
+          "displayName": "model_name"
+         },
+         {
+          "fieldName": "pr_auc",
+          "displayName": "pr_auc"
+         },
+         {
+          "fieldName": "roc_auc",
+          "displayName": "roc_auc"
+         },
+         {
+          "fieldName": "top10_recall",
+          "displayName": "top10_recall"
+         },
+         {
+          "fieldName": "top10_lift",
+          "displayName": "top10_lift"
+         },
+         {
+          "fieldName": "brier",
+          "displayName": "brier"
+         },
+         {
+          "fieldName": "is_champion",
+          "displayName": "is_champion"
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Model comparison (hold-out Oct-Dec 2026)"
+       }
+      }
+     },
+     "position": {
+      "x": 4,
+      "y": 11,
+      "width": 2,
+      "height": 6
+     }
+    },
+    {
+     "widget": {
+      "name": "top",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "top",
+         "fields": [
+          {
+           "name": "loan_id",
+           "expression": "`loan_id`"
+          },
+          {
+           "name": "risk_score",
+           "expression": "`risk_score`"
+          },
+          {
+           "name": "risk_band",
+           "expression": "`risk_band`"
+          },
+          {
+           "name": "recommended_action",
+           "expression": "`recommended_action`"
+          },
+          {
+           "name": "confidence_reasons",
+           "expression": "`confidence_reasons`"
+          },
+          {
+           "name": "top_drivers",
+           "expression": "`top_drivers`"
+          },
+          {
+           "name": "ai_summary",
+           "expression": "`ai_summary`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "loan_id",
+          "displayName": "loan_id"
+         },
+         {
+          "fieldName": "risk_score",
+          "displayName": "risk_score"
+         },
+         {
+          "fieldName": "risk_band",
+          "displayName": "risk_band"
+         },
+         {
+          "fieldName": "recommended_action",
+          "displayName": "recommended_action"
+         },
+         {
+          "fieldName": "confidence_reasons",
+          "displayName": "confidence_reasons"
+         },
+         {
+          "fieldName": "top_drivers",
+          "displayName": "top_drivers"
+         },
+         {
+          "fieldName": "ai_summary",
+          "displayName": "ai_summary"
+         }
+        ]
+       },
+       "frame": {
+        "showTitle": true,
+        "title": "Top 20 loans: drivers, confidence and AI summary"
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 17,
+      "width": 6,
+      "height": 8
+     }
+    }
+   ]
+  }
+ ]
+}

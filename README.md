@@ -37,6 +37,8 @@ Hold-out test, comparison, champion registered in UC         08, 09
         v
 Score Jan-2027, SHAP drivers, bands, rules, LLM summary      10
         v
+Export samples + evidence for the submission                 11
+        v
 BI view (vw_loan_risk_bi)  +  Web app  +  Genie space
 ```
 
@@ -51,12 +53,19 @@ BI view (vw_loan_risk_bi)  +  Web app  +  Genie space
 
 ```
 README.md
+docs/                        Screenshots and evaluation plots used in this README
+requirements-local.txt        Packages to load the model artefact / inspect samples locally
 edu_loan_risk/
-  notebooks/                 Notebooks 01-10 (Databricks source format, .py)
+  notebooks/                 Notebooks 01-11 (Databricks source format, .py)
+  sample_data/               Small synthetic CSV extracts (created by notebook 11)
+  evidence/                  Demo cases (created by notebook 11)
+  DEMO_WALKTHROUGH.md        Scripted demo path incl. the edge case
+  dashboard/                 Lakeview dashboard definition (.lvdash.json) and its generator
   genie/                     Exported Genie space definition (JSON)
   model/
-    champion_v2/             Champion model artefacts (MLflow format, model.pkl)
-    registered_model_metadata.json
+    champion_v3/             Current champion (regularised LightGBM), MLflow format
+    champion_v2/             Earlier champion (logistic regression), kept for reference
+    registered_model_metadata_v3.json / registered_model_metadata.json
 edu-loan-risk-app/
   app.py                     FastAPI backend (reads Unity Catalog via SQL warehouse, proxies Genie)
   app.yaml                   Databricks Apps configuration
@@ -125,19 +134,25 @@ The model uses 31 numeric and 4 categorical features, covering loan terms, repay
 
 ### Hold-out results (Oct to Dec 2026, 19,432 loan-months, base rate 3.37%)
 
-| Model | PR-AUC | ROC-AUC | Precision | Recall | Top-10% recall | Top-10% lift | Brier |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| **Baseline: logistic regression (champion)** | **0.112** | **0.729** | 0.180 | 0.122 | 0.324 | 3.24 | 0.187 |
-| Random Forest | 0.099 | 0.725 | 0.113 | 0.276 | 0.308 | 3.08 | 0.129 |
-| LightGBM | 0.098 | 0.720 | 0.144 | 0.176 | 0.307 | 3.07 | 0.130 |
-| XGBoost | 0.092 | 0.715 | 0.125 | 0.182 | 0.301 | 3.01 | 0.144 |
+| Model | PR-AUC | ROC-AUC | Precision | Recall | Top-10% recall | Top-10% lift | Brier | Validation PR-AUC |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **LightGBM, regularised (champion by hold-out PR-AUC)** | **0.1124** | **0.734** | 0.160 | 0.151 | 0.331 | 3.31 | **0.044** | 0.105 |
+| Baseline: logistic regression | 0.1120 | 0.729 | 0.182 | 0.121 | 0.324 | 3.24 | 0.187 | **0.112** |
+| Random Forest | 0.0993 | 0.725 | 0.111 | 0.278 | 0.310 | 3.10 | 0.129 | 0.098 |
+| XGBoost | 0.0935 | 0.714 | 0.142 | 0.122 | 0.299 | 2.99 | 0.143 | 0.095 |
+
+Precision, recall and the Brier score use each model's own validated threshold. Source: `ml_model_comparison` (run on 2026-12-19); the figures below are produced by notebooks 07 to 09 and tracked in MLflow.
+
+![Model comparison: precision-recall, calibration and lift on the hold-out](docs/model_comparison_pr_calibration_lift.png)
+
+Per-model validation curves: [logistic regression](docs/val_curves_logistic_regression.png), [random forest](docs/val_curves_random_forest.png), [XGBoost](docs/val_curves_xgboost.png), [LightGBM](docs/val_curves_lightgbm.png).
 
 ### What the results say, and what they don't
 
-- **The simple baseline won.** The tree models did not beat it on this data, so the baseline was selected as champion (best PR-AUC on both validation and hold-out). The signal in the synthetic data is weak and largely linear, and a more complex model is not justified here.
-- The ranking is useful: scoring about 3.3x the base-rate PR-AUC, and the top 10% of scores captures about 32% of defaults (lift about 3.2).
-- Precision at the chosen threshold is low (about 18%), and recall at that threshold is about 12%. This is an early-warning prioritisation aid, not a classifier to act on automatically.
-- Scores are class-weighted, so they are **ranking scores, not calibrated probabilities**. Bands are relative to the validated threshold.
+- **The improved model is only a tie, not a win.** The regularised LightGBM is the champion by the automatic rule (highest hold-out PR-AUC), but 0.1124 vs 0.1120 is a 0.4% difference that is well inside noise, and the baseline is better on validation (0.112 vs 0.105). Treat the two as equivalent in ranking power. LightGBM's real advantage is its **much lower Brier score (0.044 vs 0.187)**, because it uses a softer class weight, so its scores sit closer to true default rates. The baseline remains the simpler, fully transparent alternative. The signal in the synthetic data is weak, and a more complex model is not clearly justified.
+- The ranking is useful: PR-AUC is about 3.3x the 3.37% base rate, and the top 10% of scores captures about 33% of defaults (lift about 3.3).
+- Precision at the chosen threshold is low (about 16%), and recall at that threshold is about 15%. This is an early-warning prioritisation aid, not a classifier to act on automatically.
+- Scores are class-weighted, so they are **ranking scores, not calibrated probabilities**. Bands are relative to the validated threshold. To give reviewers an honest base rate, notebook 10 reports the **observed default rate of each band on the Oct-Dec hold-out** (`ml_band_observed_rates`, shown as `band_observed_rate`) instead of presenting the raw score as a probability.
 - These figures come from a simulation and are **not** evidence of production-grade performance.
 
 ## 8. Explainability
@@ -147,7 +162,7 @@ The model uses 31 numeric and 4 categorical features, covering loan terms, repay
 
 ## 9. Decision layer, confidence and edge cases
 
-Scores for January 2027 are converted into bands by approved business rules. The threshold is adjustable through the `decision_threshold` widget in notebook 10; the default is the validated threshold (0.8235).
+Scores for January 2027 are converted into bands by approved business rules. The threshold is adjustable through the `decision_threshold` widget in notebook 10; the default is the validated threshold (0.3872 for the current LightGBM champion). The web app has a live threshold slider that re-applies bands and actions.
 
 | Rule | Description |
 | --- | --- |
@@ -160,9 +175,11 @@ Scores for January 2027 are converted into bands by approved business rules. The
 | BR-07 | Scores are decision support only; a human makes the final decision |
 | BR-08 | Explanations use only supplied evidence and rules, with no protected characteristics |
 
-**Low confidence (BR-05)** is flagged when any of the following holds: missing credit score, missing partner report in the prior month, fewer than 3 months of history, or a score within +/-20% of the threshold. The reasons are stored in `confidence_reasons`.
+**Low confidence (BR-05)** is flagged when any of the following holds: missing credit score, missing partner report in the prior month, fewer than 3 months of history, or a score within **+/-5%** of the threshold. (An earlier +/-20% band flagged every HIGH loan, which made the flag useless for the top band; it was narrowed and notebook 10 prints the resulting share of HIGH loans flagged.) The reasons are stored in `confidence_reasons`.
 
-**January 2027 scoring output** (about 6,400 current loans): 160 HIGH, 2,504 MEDIUM, 3,749 LOW; 1,745 loans carry a low-confidence flag. With the validated threshold, every HIGH loan falls inside the +/-20% band, so under BR-05 as written all HIGH cases go to manual review. The business could revisit that band or recalibrate scores.
+**January 2027 scoring output** (6,413 current loans, threshold 0.3872): 228 HIGH, 940 MEDIUM, 5,245 LOW. 1,245 loans (19.4%) carry a low-confidence flag and go to manual review, but only 68 of the 228 HIGH loans (30%) do, so the flag still discriminates in the top band (the earlier +/-20% band flagged all of them).
+
+**Observed default rate by band on the Oct to Dec hold-out** (`ml_band_observed_rates`): HIGH 16.1% (99 of 617 loans), MEDIUM 7.3% (207 of 2,844), LOW 2.2% (349 of 15,971). The bands are properly ordered, and a reviewer can quote these base rates instead of reading the raw score as a probability.
 
 ## 10. AI-powered case summary
 
@@ -177,15 +194,38 @@ Each summary is then validated automatically:
 
 - every cited rule id is an approved rule (`rules_grounded`),
 - the action matches the rule engine's action (`action_consistent`),
-- low-confidence cases mention manual review (`mentions_manual_review`).
+- low-confidence cases mention manual review (`mentions_manual_review`),
+- **every number and snake_case feature name in the narrative must appear in the evidence JSON or the approved rules** (`numbers_grounded`; offenders are listed in `unsupported_claims`). Score fractions may be quoted as percentages.
 
-All 40 generated summaries passed all checks. Failed checks would be retained with `passed_checks = false` for human review. The structured evidence (`evidence_json`) is stored next to each narrative in `gold_case_ai_summaries`.
+**Result:** all 45 generated summaries (HIGH loans, clean MEDIUM and LOW loans, and missing-data edge cases) passed every check, with no LLM errors. Failed checks would be retained with `passed_checks = false` for human review. The structured evidence (`evidence_json`) is stored next to each narrative in `gold_case_ai_summaries`.
 
 ## 11. Application and BI
 
 - **Web app** (`edu-loan-risk-app/`): a FastAPI service with a single-page UI, deployed as a Databricks App. It reads Unity Catalog tables through a SQL warehouse and exposes portfolio KPIs, the ranked loan list with drivers and AI summary, and a model-comparison view. It also proxies questions to the Genie space.
 - **Genie space** ("EduLoan Early Warning Genie"): natural-language questions over predictions, risk bands, actions, KPIs, model comparison and AI summaries. The definition is in `edu_loan_risk/genie/`.
 - **BI view:** `vw_loan_risk_bi` (case-level) and `gold_portfolio_monthly_kpis` (monthly trends) can feed any dashboard tool.
+
+### Web application walkthrough
+
+Sign-in with Databricks SSO, then five tabs. The decision threshold slider (starts at the validated 0.387) re-applies bands, confidence flags and actions live using rules BR-01 to BR-06.
+
+| Screen | What it shows |
+| --- | --- |
+| ![Login](docs/app_login.png) | **Login.** Databricks workspace sign-in; synthetic-data notice. |
+| ![Overview](docs/app_overview.png) | **Overview.** Loans scored, HIGH, MEDIUM and manual-review counts, the 2026 portfolio trend, and risk bands by region. |
+| ![Risk explorer](docs/app_risk_explorer.png) | **Risk explorer.** Score distribution coloured by band, band mix, recommended actions, and the highest-risk loans with confidence and AI-summary availability. |
+| ![Loan deep-dive](docs/app_loan_deep_dive.png) | **Loan deep-dive** (case review). Score against threshold, top SHAP drivers, the rule-based action with its rule ids, and the grounded AI summary. |
+| ![Model lab](docs/app_model_lab.png) | **Model lab.** Validation vs hold-out PR-AUC and hold-out metrics for all four models. |
+| ![Ask Genie](docs/app_ask_genie.png) | **Ask Genie.** Natural-language questions over the predictions, with the generated SQL available. |
+
+### BI dashboard (Databricks AI/BI, Lakeview)
+
+Published dashboard "EduLoan Early Warning" on `gold_portfolio_monthly_kpis`, `vw_loan_risk_bi`, `ml_model_comparison` and `ml_band_observed_rates`. The definition is in `edu_loan_risk/dashboard/edu_loan_risk_dashboard.lvdash.json` (generated by `build_dashboard.py` in the same folder). Tiles: loans scored, HIGH count, manual-review count, % low confidence, delinquency trend, loans by band and action, observed default rate by band, HIGH share by region (monitoring only; region is not a model input), model comparison, and the top 20 loans with drivers, confidence and AI summary.
+
+![Dashboard overview](docs/dashboard_overview.png)
+![Dashboard: base rates, regions, models and top cases](docs/dashboard_models_and_cases.png)
+
+To recreate it in another workspace: `databricks lakeview create --display-name "EduLoan Early Warning" --warehouse-id <id> --serialized-dashboard "$(cat edu_loan_risk/dashboard/edu_loan_risk_dashboard.lvdash.json)"` after changing the catalog name in `build_dashboard.py` if needed.
 
 ## 12. How to reproduce
 
@@ -205,20 +245,28 @@ All 40 generated summaries passed all checks. Failed checks would be retained wi
    | 07 | `07_model_training` | 4 MLflow runs, `ml_training_runs` |
    | 08 | `08_model_testing` | `gold_test_predictions` |
    | 09 | `09_model_evaluation` | `ml_model_comparison`, registered champion model |
-   | 10 | `10_next_month_prediction` | `gold_next_month_predictions`, `gold_case_ai_summaries`, `vw_loan_risk_bi` |
+   | 10 | `10_next_month_prediction` | `gold_next_month_predictions`, `gold_case_ai_summaries`, `ml_band_observed_rates`, `vw_loan_risk_bi` |
+   | 11 | `11_export_samples_and_evidence` | Sample CSVs and demo cases (download and commit under `edu_loan_risk/sample_data` and `evidence`) |
 
 3. **App:** create a Databricks App from `edu-loan-risk-app/`, attaching a SQL warehouse resource named `sql-warehouse` and a Genie space resource named `genie-space` (see `app.yaml`).
-4. **Model artefact without re-running:** `edu_loan_risk/model/champion_v2/` is an MLflow model directory. It can be loaded with `mlflow.sklearn.load_model("edu_loan_risk/model/champion_v2")`, using the packages listed in its `requirements.txt`.
+4. **Model artefact without re-running:** `edu_loan_risk/model/champion_v3/` (current champion, regularised LightGBM) is an MLflow model directory; `champion_v2/` is the earlier logistic-regression champion.
+   ```
+   pip install -r requirements-local.txt
+   python -c "import mlflow.sklearn, pandas as pd; m = mlflow.sklearn.load_model('edu_loan_risk/model/champion_v3'); print(m)"
+   ```
+   Score the rows in `edu_loan_risk/sample_data/sample_gold_loan_month_features.csv` (feature columns listed in `model/champion_v3/model_config.json`) with `m.predict_proba(df[features])[:, 1]`.
+5. **Demo:** follow `edu_loan_risk/DEMO_WALKTHROUGH.md`.
 
 Random seeds are fixed (`SEED = 42`), so regenerated data and results are repeatable.
 
 ## 13. Assumptions and limitations
 
 - **Synthetic data.** The simulation links a hidden borrower risk score to job loss, withdrawal and missed payments. Model quality therefore reflects the simulator, not real borrower behaviour.
-- **Weak signal, modest performance.** Precision at the operating threshold is about 18%. The model is useful for prioritising review, not for automated decisions.
-- **Not calibrated.** Class-weighted scores are rankings, not default probabilities.
+- **Weak signal, modest performance.** Precision at the operating threshold is about 16%. The model is useful for prioritising review, not for automated decisions.
+- **Not calibrated.** Scores are rankings, not default probabilities. The LightGBM champion's softer class weight gives a much lower Brier score (0.044) than the baseline, but it is still not a calibrated probability, so reviewers are shown observed band default rates instead.
 - **Changing population.** The Oct to Dec hold-out includes a simulated macro shock, so the test deliberately measures performance under drift. Performance would need monitoring and periodic retraining in practice.
 - **Early-warning event, not charge-off.** The target is a first missed payment (30+ DPD), not ultimate loss.
 - **Fairness.** `age` and `region` are excluded from the model and prompts, but no formal fairness audit was performed. Proxy effects are possible.
 - **LLM output** is decision support. It is constrained to supplied evidence and rules and automatically checked, but a human reviews the final decision (BR-07).
-- **Not included in this repository:** the generated synthetic data and Delta tables (regenerate with notebook 01), and the MLflow experiment run history (it remains in the workspace).
+- **Included samples only:** small CSV extracts (`edu_loan_risk/sample_data`, created by notebook 11) rather than the full Delta tables (regenerate with notebook 01). The MLflow run history stays in the workspace; the evaluation plots it logged are copied to `docs/`.
+- **Band base rates** come from one 3-month hold-out with a simulated shock and are themselves noisy estimates.

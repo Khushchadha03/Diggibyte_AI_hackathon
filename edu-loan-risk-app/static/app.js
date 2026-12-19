@@ -51,7 +51,7 @@ function applyRules(loans, t) {
     if (l.credit_score_missing === 1) reasons.push("Missing credit score");
     if (l.partner_missing_lag1 === 1) reasons.push("Missing partner report last month");
     if (l.months_of_history != null && l.months_of_history < 3) reasons.push("Fewer than 3 months of history");
-    if (Math.abs(l.risk_score - t) <= 0.2 * t) reasons.push("Score within ±20% of threshold");
+    if (Math.abs(l.risk_score - t) <= 0.05 * t) reasons.push("Score within ±5% of threshold");
     const low = reasons.length > 0;
     const hardship = (l.hardship_inq_3m || 0) > 0 || (l.job_loss_3m || 0) > 0;
     let action, rules;
@@ -94,8 +94,8 @@ function Gauge({ value, t }) {
 
 function Controls({ t, setT, base, region, setRegion, program, setProgram, regions, programs }) {
   return html`<div className="card controls">
-    <div><label>Decision threshold: <b style=${{ color: "#FF8A00" }}>${t.toFixed(2)}</b> (validated ${base.toFixed(2)})</label>
-      <input type="range" min="0.30" max="0.98" step="0.01" value=${t} onInput=${(e) => setT(+e.target.value)} /></div>
+    <div><label>Decision threshold: <b style=${{ color: "#FF8A00" }}>${t.toFixed(3)}</b> (validated ${base.toFixed(3)})</label>
+      <input type="range" min="0.10" max="0.95" step="any" value=${t} onInput=${(e) => setT(+e.target.value)} /></div>
     <div><label>Region</label><select value=${region} onChange=${(e) => setRegion(e.target.value)}>
       <option value="All">All regions</option>${regions.map((r) => html`<option key=${r}>${r}</option>`)}</select></div>
     <div><label>Program</label><select value=${program} onChange=${(e) => setProgram(e.target.value)}>
@@ -184,7 +184,7 @@ function DeepDive({ scored, loanId, setLoanId, t }) {
         ${(options.some((o) => o.loan_id === loan.loan_id) ? options : [loan, ...options]).map((o) => html`<option key=${o.loan_id} value=${o.loan_id}>${o.loan_id} · ${o.band} · ${o.risk_score.toFixed(3)}</option>`)}
       </select></div><span className="muted">${loan.region} · ${loan.program_type} · ${loan.months_of_history} months of history</span></div>
     <div className="grid g3">
-      <div className="card" style=${{ textAlign: "center" }}><h3>Risk score vs threshold ${t.toFixed(2)}</h3>
+      <div className="card" style=${{ textAlign: "center" }}><h3>Risk score vs threshold ${t.toFixed(3)}</h3>
         <${Gauge} value=${loan.risk_score} t=${t} /><div style=${{ marginTop: 6 }}><${Pill} band=${loan.band} /></div>
         <div className="note">Class-weighted ranking score, not a calibrated probability.</div></div>
       <div className="card"><h3>Top risk drivers (SHAP)</h3>
@@ -211,6 +211,8 @@ function ModelLab({ models }) {
   const nice = (m) => m.replace("baseline_logistic_regression", "Logistic regression (baseline)").replace("random_forest", "Random forest").replace("xgboost", "XGBoost").replace("lightgbm", "LightGBM");
   const data = models.map((m) => ({ model: nice(m.model_name), "Validation PR-AUC": +m.val_pr_auc.toFixed(4), "Test PR-AUC": +m.test_pr_auc.toFixed(4) }));
   const base = models[0]?.base_rate || 0;
+  const champ = models.find((m) => m.is_champion) || models[0];
+  const baseline = models.find((m) => m.model_name === "baseline_logistic_regression" && !m.is_champion);
   return html`<div className="grid" style=${{ gap: 16 }}>
     <div className="grid g2">
       <div className="card"><h3>PR-AUC: validation (Aug-Sep) vs holdout (Oct-Dec)</h3>
@@ -219,10 +221,10 @@ function ModelLab({ models }) {
           <${Bar} dataKey="Validation PR-AUC" fill="#9DB4E8" radius=${[6, 6, 0, 0]} /><${Bar} dataKey="Test PR-AUC" fill="#FF8A00" radius=${[6, 6, 0, 0]} />
         </${BarChart}></${ResponsiveContainer}>
         <div className="note">Random-guess PR-AUC equals the base rate (${pct(base, 2)}).</div></div>
-      <div className="card"><h3>Why the baseline is champion</h3>
-        <p className="muted" style=${{ lineHeight: 1.6 }}>Logistic regression had the best PR-AUC on both validation and the Oct-Dec holdout, so the simpler, more transparent model was kept.
-        The tree models did not add signal on this synthetic data. Ranking is useful: the top 10% of scores captures about ${pct(models[0].test_recall_top10pct, 0)} of first misses
-        (${models[0].test_lift_top10pct.toFixed(1)}x lift), but precision at the threshold is low, which is why scores are decision support only (BR-07).</p></div>
+      <div className="card"><h3>Why ${nice(champ.model_name)} is champion</h3>
+        <p className="muted" style=${{ lineHeight: 1.6 }}>${nice(champ.model_name)} has the highest holdout PR-AUC (${champ.test_pr_auc.toFixed(4)})${baseline ? html`, but that is essentially a tie with the logistic-regression baseline (${baseline.test_pr_auc.toFixed(4)}; validation ${champ.val_pr_auc.toFixed(3)} vs ${baseline.val_pr_auc.toFixed(3)}). Its clear advantage is a much lower Brier score (${champ.test_brier.toFixed(3)} vs ${baseline.test_brier.toFixed(3)}), i.e. scores closer to observed rates` : ""}.
+        The extra model complexity adds little ranking signal on this synthetic data. The top 10% of scores captures about ${pct(champ.test_recall_top10pct, 0)} of first misses
+        (${champ.test_lift_top10pct.toFixed(1)}x lift), but precision at the threshold is low (${pct(champ.test_precision, 0)}), which is why scores are decision support only (BR-07).</p></div>
     </div>
     <div className="card"><h3>Holdout metrics (Oct-Dec 2026)</h3>
       <table><thead><tr><th>Model</th><th>PR-AUC</th><th>ROC-AUC</th><th>Top-10% capture</th><th>Lift</th><th>Precision</th><th>Recall</th><th>Brier</th></tr></thead>
@@ -307,7 +309,7 @@ function App() {
   const [loanId, setLoanId] = useState(null);
   const loans = loansApi.data || [];
   const base = loans[0]?.decision_threshold || 0.82;
-  useEffect(() => { if (loans.length && t === null) setT(+base.toFixed(2)); }, [loans.length]);
+  useEffect(() => { if (loans.length && t === null) setT(base); }, [loans.length]);
   const thr = t ?? base;
   const regions = useMemo(() => [...new Set(loans.map((l) => l.region))].sort(), [loans]);
   const programs = useMemo(() => [...new Set(loans.map((l) => l.program_type))].sort(), [loans]);

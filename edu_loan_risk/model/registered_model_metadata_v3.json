@@ -1,0 +1,13 @@
+{
+  "model": "khush_chadha.edu_loan_risk.edu_loan_default_risk_model",
+  "champion_version": 3,
+  "tags": {
+    "decision_threshold": "0.387197",
+    "evaluation_run_id": "0b47cc155a2348f1be8b7ae21d5ac629",
+    "model_family": "lightgbm",
+    "target": "first 30+ DPD from current, next month",
+    "test_pr_auc": "0.1124",
+    "training_run_id": "5feba2a241a14a8ea80df5664b7c4065"
+  },
+  "alias": "champion"
+}
