@@ -1,0 +1,6 @@
+fastapi>=0.110
+uvicorn>=0.29
+databricks-sql-connector>=3.4
+databricks-sdk>=0.30
+pandas
+pyarrow

@@ -1,0 +1,21 @@
+{
+  "aliases": [
+    {
+      "alias_name": "champion",
+      "id": "e00033e9-92d7-4d3c-a608-0e76f37f25b1",
+      "version_num": 2
+    }
+  ],
+  "catalog_name": "khush_chadha",
+  "comment": "Education loan early-warning default risk (synthetic data). Champion selected in 09_model_evaluation.",
+  "created_at": 1797661501921,
+  "created_by": "khush.chadha@diggibyte.com",
+  "full_name": "khush_chadha.edu_loan_risk.edu_loan_default_risk_model",
+  "metastore_id": "97387a92-8598-4b33-a880-753340536887",
+  "name": "edu_loan_default_risk_model",
+  "owner": "khush.chadha@diggibyte.com",
+  "schema_name": "edu_loan_risk",
+  "storage_location": "s3://dbstorage-prod-i6taoc97od/uc/6f1a4c4a-c322-44fb-b890-0fa24ef48c18/97387a92-8598-4b33-a880-753340536887/__unitystorage/catalogs/ee4ed23a-7e46-4eeb-8c83-808036c0c687/models/9c4af80b-aec5-41a2-9e2b-39b31acfc8bf",
+  "updated_at": 1797662492478,
+  "updated_by": "khush.chadha@diggibyte.com"
+}

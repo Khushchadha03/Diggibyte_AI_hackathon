@@ -1,0 +1,62 @@
+artifact_path: dbfs:/databricks/mlflow-tracking/3902531701020921/logged_models/m-5d27079592324329a2494c2cf2ba3b23/artifacts
+databricks_runtime: client.6
+flavors:
+  python_function:
+    env:
+      conda: conda.yaml
+      virtualenv: python_env.yaml
+    loader_module: mlflow.sklearn
+    model_path: model.pkl
+    predict_fn: predict
+    python_version: 3.12.3
+  sklearn:
+    code: null
+    pickled_model: model.pkl
+    serialization_format: cloudpickle
+    sklearn_version: 1.7.2
+    skops_trusted_types: null
+is_signature_from_type_hint: false
+mlflow_version: 3.12.0
+model_id: m-5d27079592324329a2494c2cf2ba3b23
+model_size_bytes: 11400
+model_uuid: m-5d27079592324329a2494c2cf2ba3b23
+prompts: null
+run_id: 93f4c2ffdb814e94abb127a9f1d4639b
+saved_input_example_info:
+  artifact_path: input_example.json
+  pandas_orient: split
+  serving_input_path: serving_input_example.json
+  type: dataframe
+signature:
+  inputs: '[{"type": "double", "name": "institution_tier", "required": true}, {"type":
+    "double", "name": "household_income", "required": true}, {"type": "double", "name":
+    "credit_score", "required": true}, {"type": "double", "name": "principal", "required":
+    true}, {"type": "double", "name": "interest_rate", "required": true}, {"type":
+    "double", "name": "term_months", "required": true}, {"type": "double", "name":
+    "monthly_payment", "required": true}, {"type": "double", "name": "payment_to_income",
+    "required": true}, {"type": "double", "name": "months_in_repayment", "required":
+    true}, {"type": "double", "name": "num_loans_borrower", "required": true}, {"type":
+    "double", "name": "months_of_history", "required": true}, {"type": "double", "name":
+    "payment_ratio_lag1", "required": false}, {"type": "double", "name": "autopay_lag1",
+    "required": false}, {"type": "double", "name": "missed_cnt_3m", "required": false},
+    {"type": "double", "name": "max_dpd_3m", "required": false}, {"type": "double",
+    "name": "avg_payment_ratio_3m", "required": false}, {"type": "double", "name":
+    "avg_days_late_3m", "required": false}, {"type": "double", "name": "logins_lag1",
+    "required": false}, {"type": "double", "name": "logins_avg_3m", "required": false},
+    {"type": "double", "name": "login_change", "required": false}, {"type": "double",
+    "name": "hardship_inq_3m", "required": false}, {"type": "double", "name": "contact_calls_lag1",
+    "required": false}, {"type": "double", "name": "autopay_cancel_3m", "required":
+    false}, {"type": "double", "name": "address_change_3m", "required": false}, {"type":
+    "double", "name": "unemployed_lag1", "required": false}, {"type": "double", "name":
+    "job_loss_3m", "required": true}, {"type": "double", "name": "partner_missing_lag1",
+    "required": true}, {"type": "double", "name": "credit_score_missing", "required":
+    true}, {"type": "double", "name": "income_missing", "required": true}, {"type":
+    "double", "name": "has_cosigner", "required": true}, {"type": "double", "name":
+    "first_generation_student", "required": true}, {"type": "string", "name": "program_type",
+    "required": true}, {"type": "string", "name": "loan_type", "required": true},
+    {"type": "string", "name": "employment_status_lag1", "required": true}, {"type":
+    "string", "name": "academic_status_lag1", "required": true}]'
+  outputs: '[{"type": "tensor", "tensor-spec": {"dtype": "float64", "shape": [-1]}}]'
+  params: null
+type_hint_from_example: false
+utc_time_created: '2026-12-19 06:36:30.637511'
